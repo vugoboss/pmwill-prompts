@@ -341,6 +341,9 @@ footer{border-top:1px solid var(--line);padding:64px 0 32px;}
    placed over the part of the iframe the visitor can actually see. */
 html.embedded .modal{position:absolute;inset:auto 0 auto 0;top:var(--vp-top,0px);height:var(--vp-height,100vh);}
 html.embedded body{overflow:visible !important;}
+/* Same for the copy confirmation: keep it at the bottom of the visible part of the frame. */
+html.embedded .toast{position:absolute;bottom:auto;top:calc(var(--vp-top,0px) + var(--vp-height,100vh) - 24px);max-width:calc(100% - 32px);transform:translateX(-50%) translateY(calc(-100% + 16px));}
+html.embedded .toast.show{transform:translateX(-50%) translateY(-100%);}
 </style>
 </head>
 <body>
@@ -2093,7 +2096,12 @@ function promptCardHTML(p, idx){
 
 /* ============ Library filters/search/sort ============ */
 /* Prompts shown per page. Change this one number to show more or fewer. */
-const PER_PAGE = 15;
+/* Prompts shown per page: 15 on wider screens, 10 on phones, where cards
+   stack one per row. Change these two numbers to adjust. */
+const PER_PAGE_WIDE = 15;
+const PER_PAGE_PHONE = 10;
+const phoneQuery = window.matchMedia('(max-width: 640px)');
+const perPage = () => phoneQuery.matches ? PER_PAGE_PHONE : PER_PAGE_WIDE;
 
 const state = { categories:new Set(), difficulty:new Set(), q:'', sort:'popular', page:1 };
 
@@ -2205,6 +2213,7 @@ pager.addEventListener('click', e => {
 
 function render(){
   const list = getFiltered();
+  const PER_PAGE = perPage();
   const totalPages = Math.max(1, Math.ceil(list.length / PER_PAGE));
   if(state.page > totalPages) state.page = totalPages;
   const start = (state.page - 1) * PER_PAGE;
@@ -2229,6 +2238,20 @@ function render(){
 }
 render();
 
+/* When the screen crosses the phone width (rotating a tablet, resizing a window),
+   keep the first visible prompt on screen and re-split the pages. */
+let lastPerPage = perPage();
+const onPageSizeChange = () => {
+  const now = perPage();
+  if(now === lastPerPage) return;
+  const firstShown = (state.page - 1) * lastPerPage;
+  state.page = Math.floor(firstShown / now) + 1;
+  lastPerPage = now;
+  render();
+};
+if(phoneQuery.addEventListener) phoneQuery.addEventListener('change', onPageSizeChange);
+else if(phoneQuery.addListener) phoneQuery.addListener(onPageSizeChange);
+
 /* ============ Embed support (Tilda) ============
    When this page runs inside an iframe it reports its own height to the parent
    page, so the iframe can shrink or grow with the content and leave no white
@@ -2242,10 +2265,9 @@ let hasParentHelper = false;
 if(EMBEDDED){
   let lastH = 0;
   const postHeight = () => {
-    const h = Math.ceil(Math.max(
-      document.documentElement.scrollHeight,
-      document.body.scrollHeight
-    ));
+    /* Measure the content itself. scrollHeight never drops below the iframe's
+       current height, so the frame could grow but never shrink back. */
+    const h = Math.ceil(document.body.getBoundingClientRect().height);
     if(h === lastH) return;
     lastH = h;
     parent.postMessage({type:'pmwill:height', height:h}, '*');
